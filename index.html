@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Хронометр</title>
+<style>
+  :root{
+    --ink:#10131a;
+    --panel:#171b25;
+    --panel-2:#1e2331;
+    --line:#2a3040;
+    --text:#e9edf4;
+    --muted:#79839a;
+    --muted-2:#525c72;
+    --amber:#f4ad3c;     /* режим таймера */
+    --amber-dim:#7a5b24;
+    --cyan:#48d6c8;      /* режим секундомера */
+    --cyan-dim:#2a6d67;
+    --alarm:#f0574f;
+    --accent:var(--amber);
+    --accent-dim:var(--amber-dim);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;
+    background:
+      radial-gradient(120% 90% at 50% -10%, #1a2030 0%, var(--ink) 60%) fixed;
+    color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    display:flex;flex-direction:column;align-items:center;
+    min-height:100dvh;padding:24px 18px 40px;
+  }
+  .mono{
+    font-family:ui-monospace,"SF Mono","JetBrains Mono","Cascadia Code",Menlo,Consolas,monospace;
+    font-variant-numeric:tabular-nums;
+    font-feature-settings:"tnum" 1,"zero" 1;
+  }
+
+  header{width:100%;max-width:560px;display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:22px}
+  .brand{display:flex;align-items:baseline;gap:10px}
+  .brand h1{margin:0;font-size:19px;font-weight:650;letter-spacing:.14em;text-transform:uppercase}
+  .brand .dot{width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 14px var(--accent);transition:background .3s,box-shadow .3s}
+  .brand small{color:var(--muted-2);font-size:11px;letter-spacing:.22em;text-transform:uppercase}
+
+  /* переключатель режима */
+  .modes{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px;gap:4px}
+  .modes button{
+    appearance:none;border:0;background:transparent;color:var(--muted);
+    font:inherit;font-size:13px;font-weight:600;letter-spacing:.02em;
+    padding:8px 16px;border-radius:999px;cursor:pointer;transition:color .2s,background .2s;
+  }
+  .modes button[aria-selected="true"]{background:var(--panel-2);color:var(--text)}
+  .modes button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+  main{width:100%;max-width:560px}
+  .card{
+    background:linear-gradient(180deg,var(--panel) 0%,#12161f 100%);
+    border:1px solid var(--line);border-radius:22px;
+    padding:34px 26px 26px;box-shadow:0 24px 60px -30px #000, inset 0 1px 0 #ffffff08;
+  }
+  .view[hidden]{display:none}
+
+  /* циферблат */
+  .dial{position:relative;width:100%;max-width:340px;margin:0 auto 6px;aspect-ratio:1/1}
+  .dial svg{width:100%;height:100%;transform:rotate(-90deg)}
+  .dial .track{fill:none;stroke:var(--line);stroke-width:6}
+  .dial .prog{fill:none;stroke:var(--accent);stroke-width:6;stroke-linecap:round;
+    transition:stroke .3s;filter:drop-shadow(0 0 6px var(--accent-dim))}
+  .readout{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+  .time{font-size:clamp(40px,13vw,64px);font-weight:600;letter-spacing:.01em;line-height:1}
+  .time .cs{font-size:.5em;color:var(--muted);margin-left:2px}
+  .time .sep{animation:blink 1s steps(1) infinite}
+  .idle .time .sep{animation:none}
+  @keyframes blink{50%{opacity:.28}}
+  .sub{font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+
+  /* пресеты таймера */
+  .presets{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:18px 0 4px}
+  .chip{
+    appearance:none;border:1px solid var(--line);background:var(--panel-2);color:var(--muted);
+    font:inherit;font-size:13px;padding:7px 13px;border-radius:10px;cursor:pointer;transition:.15s;
+  }
+  .chip:hover{border-color:var(--accent-dim);color:var(--text)}
+  .chip:active{transform:translateY(1px)}
+  .chip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+  /* ручной ввод таймера */
+  .setter{display:flex;align-items:center;justify-content:center;gap:2px;margin:14px 0 2px}
+  .setter[hidden]{display:none}
+  .setter input{
+    width:2.4ch;background:transparent;border:0;color:var(--text);
+    font-family:inherit;font-size:34px;font-weight:600;text-align:center;
+    font-variant-numeric:tabular-nums;padding:2px 0;
+  }
+  .setter .field{display:flex;flex-direction:column;align-items:center}
+  .setter .field span{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted-2);margin-top:2px}
+  .setter .colon{font-size:30px;color:var(--muted-2);font-weight:600;align-self:flex-start;padding-top:4px}
+  .setter input:focus{outline:0;color:var(--accent)}
+
+  /* кнопки управления */
+  .controls{display:flex;gap:12px;justify-content:center;margin-top:22px}
+  .btn{
+    appearance:none;border:1px solid var(--line);background:var(--panel-2);color:var(--text);
+    font:inherit;font-size:15px;font-weight:600;padding:13px 26px;border-radius:13px;cursor:pointer;
+    transition:.15s;min-width:118px;
+  }
+  .btn:hover{border-color:var(--muted-2)}
+  .btn:active{transform:translateY(1px)}
+  .btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#12131a}
+  .btn.primary:hover{filter:brightness(1.06)}
+  .btn.ghost{background:transparent;color:var(--muted)}
+  .btn[disabled]{opacity:.4;cursor:not-allowed;transform:none}
+
+  /* круги секундомера */
+  .laps{margin-top:22px;border-top:1px solid var(--line);max-height:190px;overflow:auto}
+  .laps:empty{display:none}
+  .lap{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:baseline;
+    padding:11px 4px;border-bottom:1px solid #ffffff08;font-size:14px}
+  .lap .n{color:var(--muted);width:3ch}
+  .lap .split{color:var(--muted);text-align:right;font-size:12px}
+  .lap .total{text-align:right}
+  .lap.best .n,.lap.best .split{color:var(--cyan)}
+  .lap.worst .n,.lap.worst .split{color:var(--alarm)}
+
+  footer{margin-top:26px;color:var(--muted-2);font-size:11px;letter-spacing:.08em;text-align:center}
+  footer kbd{background:var(--panel-2);border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-family:inherit;font-size:11px}
+
+  /* состояние «сработало» */
+  body.ringing{animation:flash 1s ease-in-out infinite}
+  @keyframes flash{0%,100%{background-color:transparent}50%{background-color:#3a1512}}
+  body.ringing .dial .prog{stroke:var(--alarm)}
+  body.ringing .brand .dot{background:var(--alarm);box-shadow:0 0 16px var(--alarm)}
+  .alarm-bar{max-width:560px;width:100%;margin:0 auto 16px;display:none;
+    background:#2a1210;border:1px solid var(--alarm);border-radius:14px;
+    padding:14px 18px;align-items:center;justify-content:space-between;gap:14px}
+  .alarm-bar.on{display:flex}
+  .alarm-bar span{font-weight:600;letter-spacing:.02em}
+  .alarm-bar .btn{background:var(--alarm);border-color:var(--alarm);color:#1a0908;min-width:auto;padding:10px 20px}
+
+  @media (prefers-reduced-motion:reduce){
+    *{animation:none !important;transition:none !important}
+  }
+  @media (max-width:420px){
+    .btn{min-width:96px;padding:12px 16px}
+    .card{padding:26px 16px 20px}
+  }
+</style>
+</head>
+<body class="idle">
+
+  <header>
+    <div class="brand">
+      <span class="dot" id="statusDot"></span>
+      <h1>Хронометр</h1>
+    </div>
+    <div class="modes" role="tablist" aria-label="Режим">
+      <button id="tabTimer" role="tab" aria-selected="true" aria-controls="viewTimer">Таймер</button>
+      <button id="tabWatch" role="tab" aria-selected="false" aria-controls="viewWatch">Секундомер</button>
+    </div>
+  </header>
+
+  <div class="alarm-bar" id="alarmBar" role="alert">
+    <span>Время вышло</span>
+    <button class="btn" id="dismissAlarm">Остановить сигнал</button>
+  </div>
+
+  <main>
+    <div class="card">
+
+      <!-- ТАЙМЕР -->
+      <section class="view" id="viewTimer" role="tabpanel" aria-labelledby="tabTimer">
+        <div class="dial">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <circle class="track" cx="60" cy="60" r="54"></circle>
+            <circle class="prog" id="ring" cx="60" cy="60" r="54"
+                    stroke-dasharray="339.29" stroke-dashoffset="0"></circle>
+          </svg>
+          <div class="readout">
+            <div class="time mono" id="timerReadout" hidden><span class="hms">00:00</span></div>
+
+            <div class="setter mono" id="setter">
+              <div class="field"><input id="inH" inputmode="numeric" maxlength="2" value="00" aria-label="Часы"><span>час</span></div>
+              <div class="colon">:</div>
+              <div class="field"><input id="inM" inputmode="numeric" maxlength="2" value="05" aria-label="Минуты"><span>мин</span></div>
+              <div class="colon">:</div>
+              <div class="field"><input id="inS" inputmode="numeric" maxlength="2" value="00" aria-label="Секунды"><span>сек</span></div>
+            </div>
+            <div class="sub" id="timerSub">задайте время</div>
+          </div>
+        </div>
+
+        <div class="presets" id="presets">
+          <button class="chip" data-sec="60">1 мин</button>
+          <button class="chip" data-sec="180">3 мин</button>
+          <button class="chip" data-sec="300">5 мин</button>
+          <button class="chip" data-sec="600">10 мин</button>
+          <button class="chip" data-sec="900">15 мин</button>
+          <button class="chip" data-sec="1500">25 мин</button>
+        </div>
+
+        <div class="controls">
+          <button class="btn primary" id="timerStart">Старт</button>
+          <button class="btn ghost" id="timerReset" disabled>Сброс</button>
+        </div>
+      </section>
+
+      <!-- СЕКУНДОМЕР -->
+      <section class="view" id="viewWatch" role="tabpanel" aria-labelledby="tabWatch" hidden>
+        <div class="dial">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <circle class="track" cx="60" cy="60" r="54"></circle>
+            <circle class="prog" id="sweep" cx="60" cy="60" r="54"
+                    stroke-dasharray="339.29" stroke-dashoffset="339.29"></circle>
+          </svg>
+          <div class="readout">
+            <div class="time mono"><span id="watchReadout">00:00</span><span class="cs" id="watchCs">.00</span></div>
+            <div class="sub" id="watchSub">готов</div>
+          </div>
+        </div>
+
+        <div class="controls">
+          <button class="btn primary" id="watchStart">Старт</button>
+          <button class="btn" id="watchLap" disabled>Круг</button>
+          <button class="btn ghost" id="watchReset" disabled>Сброс</button>
+        </div>
+
+        <div class="laps" id="laps"></div>
+      </section>
+
+    </div>
+  </main>
+
+  <footer>
+    <kbd>Пробел</kbd> — старт/пауза &nbsp;·&nbsp; <kbd>L</kbd> — круг &nbsp;·&nbsp; <kbd>R</kbd> — сброс
+  </footer>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const RING = 2 * Math.PI * 54; // 339.29
+
+  // ---------- аудио (Web Audio, без файлов) ----------
+  let actx = null, alarmLoop = null;
+  function unlockAudio(){
+    if(!actx){ const C = window.AudioContext || window.webkitAudioContext; if(C) actx = new C(); }
+    if(actx && actx.state === "suspended") actx.resume();
+  }
+  function tone(freq, at, dur, vol){
+    if(!actx) return;
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = "sine"; o.frequency.value = freq;
+    o.connect(g); g.connect(actx.destination);
+    const t = actx.currentTime + at;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.start(t); o.stop(t + dur + 0.03);
+  }
+  function chirp(){ tone(880,0,.18,.35); tone(1174,.22,.18,.35); tone(1568,.44,.30,.4); }
+  function startAlarm(){
+    unlockAudio(); chirp();
+    alarmLoop = setInterval(chirp, 1400);
+    if(navigator.vibrate) navigator.vibrate([300,150,300,150,400]);
+    document.body.classList.add("ringing");
+    $("alarmBar").classList.add("on");
+  }
+  function stopAlarm(){
+    if(alarmLoop){ clearInterval(alarmLoop); alarmLoop = null; }
+    if(navigator.vibrate) navigator.vibrate(0);
+    document.body.classList.remove("ringing");
+    $("alarmBar").classList.remove("on");
+  }
+  $("dismissAlarm").addEventListener("click", stopAlarm);
+
+  // ---------- форматирование ----------
+  function fmt(ms){
+    if(ms < 0) ms = 0;
+    const t = Math.round(ms / 1000);
+    const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+    const mm = String(m).padStart(2,"0"), ss = String(s).padStart(2,"0");
+    return h > 0 ? `${String(h).padStart(2,"0")}:${mm}:${ss}` : `${mm}:${ss}`;
+  }
+  function fmtWatch(ms){
+    const t = Math.floor(ms / 1000);
+    const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+    const cs = Math.floor((ms % 1000) / 10);
+    const main = h > 0
+      ? `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`
+      : `${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`;
+    return [main, "." + String(cs).padStart(2,"0")];
+  }
+  function setAccent(mode){
+    const c = mode === "watch" ? "var(--cyan)" : "var(--amber)";
+    const d = mode === "watch" ? "var(--cyan-dim)" : "var(--amber-dim)";
+    document.documentElement.style.setProperty("--accent", c);
+    document.documentElement.style.setProperty("--accent-dim", d);
+  }
+
+  // ================= ТАЙМЕР =================
+  const timer = { running:false, remaining:0, total:0, endAt:0, finished:false, raf:0 };
+  const elReadout = $("timerReadout"), elSetter = $("setter"), elSub = $("timerSub");
+  const elRing = $("ring");
+  const bStart = $("timerStart"), bReset = $("timerReset");
+
+  function inputMs(){
+    const cap = (el, max) => Math.min(max, Math.max(0, parseInt(el.value || "0", 10) || 0));
+    const h = cap($("inH"), 99), m = cap($("inM"), 59), s = cap($("inS"), 59);
+    return ((h*3600) + (m*60) + s) * 1000;
+  }
+  function paintTimer(ms, total){
+    elReadout.querySelector(".hms").innerHTML =
+      fmt(ms).replace(/:/g, '<span class="sep">:</span>');
+    const frac = total > 0 ? Math.max(0, ms) / total : 0;
+    elRing.style.strokeDashoffset = String(RING * (1 - frac));
+  }
+  function showTimerRunning(on){
+    elReadout.hidden = !on;
+    elSetter.hidden = on;
+  }
+  function timerTick(){
+    if(!timer.running) return;
+    const left = timer.endAt - Date.now();
+    if(left <= 0){
+      timer.remaining = 0; timer.running = false; timer.finished = true;
+      paintTimer(0, timer.total);
+      document.body.classList.remove("running"); document.body.classList.add("idle");
+      elSub.textContent = "сигнал";
+      bStart.textContent = "Старт"; bStart.disabled = false;
+      document.title = "⏰ Время вышло";
+      startAlarm();
+      return;
+    }
+    paintTimer(left, timer.total);
+    document.title = "⏳ " + fmt(left);
+    timer.raf = requestAnimationFrame(timerTick);
+  }
+  function timerStart(){
+    unlockAudio();
+    if(timer.finished){ timerReset(); }
+    if(!timer.running){
+      let ms = timer.remaining > 0 ? timer.remaining : inputMs();
+      if(ms <= 0){ elSub.textContent = "задайте время"; flashSetter(); return; }
+      timer.total = timer.total > 0 && timer.remaining > 0 ? timer.total : ms;
+      timer.endAt = Date.now() + ms;
+      timer.running = true; timer.finished = false;
+      showTimerRunning(true);
+      document.body.classList.remove("idle"); document.body.classList.add("running");
+      elSub.textContent = "идёт отсчёт";
+      bStart.textContent = "Пауза"; bReset.disabled = false;
+      timer.raf = requestAnimationFrame(timerTick);
+    } else {
+      // пауза
+      cancelAnimationFrame(timer.raf);
+      timer.remaining = Math.max(0, timer.endAt - Date.now());
+      timer.running = false;
+      document.body.classList.remove("running"); document.body.classList.add("idle");
+      elSub.textContent = "пауза";
+      bStart.textContent = "Продолжить";
+      document.title = "⏸ " + fmt(timer.remaining);
+    }
+  }
+  function timerReset(){
+    stopAlarm();
+    cancelAnimationFrame(timer.raf);
+    timer.running = false; timer.finished = false; timer.remaining = 0; timer.total = 0;
+    showTimerRunning(false);
+    elRing.style.strokeDashoffset = "0";
+    document.body.classList.remove("running"); document.body.classList.add("idle");
+    elSub.textContent = "задайте время";
+    bStart.textContent = "Старт"; bStart.disabled = false; bReset.disabled = true;
+    document.title = "Хронометр";
+  }
+  function flashSetter(){
+    elSetter.animate(
+      [{transform:"translateX(-4px)"},{transform:"translateX(4px)"},{transform:"translateX(0)"}],
+      {duration:180, iterations:2});
+  }
+  bStart.addEventListener("click", timerStart);
+  bReset.addEventListener("click", timerReset);
+
+  // пресеты
+  $("presets").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-sec]"); if(!b) return;
+    if(timer.running || timer.finished) timerReset();
+    const s = parseInt(b.dataset.sec, 10);
+    $("inH").value = String(Math.floor(s/3600)).padStart(2,"0");
+    $("inM").value = String(Math.floor((s%3600)/60)).padStart(2,"0");
+    $("inS").value = String(s%60).padStart(2,"0");
+    elSub.textContent = fmt(s*1000) + " готово";
+  });
+
+  // валидация полей ввода
+  ["inH","inM","inS"].forEach((id, i) => {
+    const el = $(id), max = i === 0 ? 99 : 59;
+    el.addEventListener("input", () => { el.value = el.value.replace(/\D/g,"").slice(0,2); });
+    el.addEventListener("blur", () => {
+      let v = Math.min(max, parseInt(el.value || "0", 10) || 0);
+      el.value = String(v).padStart(2,"0");
+    });
+    el.addEventListener("focus", () => el.select());
+  });
+
+  // ================= СЕКУНДОМЕР =================
+  const sw = { running:false, elapsed:0, startAt:0, laps:[], raf:0 };
+  const elWatch = $("watchReadout"), elCs = $("watchCs"), elWatchSub = $("watchSub");
+  const elSweep = $("sweep"), elLaps = $("laps");
+  const wStart = $("watchStart"), wLap = $("watchLap"), wReset = $("watchReset");
+
+  function swNow(){ return sw.running ? sw.elapsed + (Date.now() - sw.startAt) : sw.elapsed; }
+  function paintWatch(ms){
+    const [main, cs] = fmtWatch(ms);
+    elWatch.textContent = main; elCs.textContent = cs;
+    // «стрелка» — сектор в пределах текущей секунды
+    const frac = (ms % 1000) / 1000;
+    elSweep.style.strokeDashoffset = String(RING * (1 - frac));
+  }
+  function swTick(){
+    if(!sw.running) return;
+    const ms = swNow();
+    paintWatch(ms);
+    document.title = "⏱ " + fmtWatch(ms)[0];
+    sw.raf = requestAnimationFrame(swTick);
+  }
+  function swStart(){
+    unlockAudio();
+    if(!sw.running){
+      sw.startAt = Date.now(); sw.running = true;
+      document.body.classList.remove("idle"); document.body.classList.add("running");
+      elWatchSub.textContent = "идёт";
+      wStart.textContent = "Пауза"; wLap.disabled = false; wReset.disabled = false;
+      sw.raf = requestAnimationFrame(swTick);
+    } else {
+      cancelAnimationFrame(sw.raf);
+      sw.elapsed = swNow(); sw.running = false;
+      document.body.classList.remove("running"); document.body.classList.add("idle");
+      elWatchSub.textContent = "пауза";
+      wStart.textContent = "Продолжить";
+      paintWatch(sw.elapsed);
+      document.title = "⏱ " + fmtWatch(sw.elapsed)[0];
+    }
+  }
+  function swReset(){
+    cancelAnimationFrame(sw.raf);
+    sw.running = false; sw.elapsed = 0; sw.laps = [];
+    paintWatch(0); elSweep.style.strokeDashoffset = String(RING);
+    elLaps.innerHTML = "";
+    document.body.classList.remove("running"); document.body.classList.add("idle");
+    elWatchSub.textContent = "готов";
+    wStart.textContent = "Старт"; wLap.disabled = true; wReset.disabled = true;
+    document.title = "Хронометр";
+  }
+  function swAddLap(){
+    if(!sw.running && sw.elapsed === 0) return;
+    const total = swNow();
+    const prev = sw.laps.length ? sw.laps[sw.laps.length-1].total : 0;
+    sw.laps.push({ total, split: total - prev });
+    renderLaps();
+  }
+  function renderLaps(){
+    if(!sw.laps.length){ elLaps.innerHTML = ""; return; }
+    let best = Infinity, worst = -Infinity;
+    if(sw.laps.length > 1){
+      for(const l of sw.laps){ best = Math.min(best, l.split); worst = Math.max(worst, l.split); }
+    }
+    elLaps.innerHTML = sw.laps.map((l, i) => {
+      let cls = "lap";
+      if(sw.laps.length > 1){
+        if(l.split === best) cls += " best";
+        else if(l.split === worst) cls += " worst";
+      }
+      const [sm, scs] = fmtWatch(l.split);
+      const [tm, tcs] = fmtWatch(l.total);
+      return `<div class="${cls}"><span class="n mono">${String(i+1).padStart(2,"0")}</span>`
+        + `<span class="split mono">+${sm}${scs}</span>`
+        + `<span class="total mono">${tm}${tcs}</span></div>`;
+    }).reverse().join("");
+  }
+  wStart.addEventListener("click", swStart);
+  wLap.addEventListener("click", swAddLap);
+  wReset.addEventListener("click", swReset);
+
+  // ================= режимы =================
+  let mode = "timer";
+  const tabT = $("tabTimer"), tabW = $("tabWatch");
+  function switchMode(m){
+    mode = m;
+    const isT = m === "timer";
+    tabT.setAttribute("aria-selected", String(isT));
+    tabW.setAttribute("aria-selected", String(!isT));
+    $("viewTimer").hidden = !isT;
+    $("viewWatch").hidden = isT;
+    setAccent(m);
+    document.title = "Хронометр";
+    if(isT){ if(!timer.running && !timer.finished) document.title = "Хронометр"; }
+    else { document.title = "Хронометр"; }
+  }
+  tabT.addEventListener("click", () => switchMode("timer"));
+  tabW.addEventListener("click", () => switchMode("watch"));
+
+  // ================= клавиатура =================
+  document.addEventListener("keydown", (e) => {
+    if(e.target.matches("input")) return;
+    const k = e.key.toLowerCase();
+    if(e.code === "Space"){ e.preventDefault(); mode === "timer" ? timerStart() : swStart(); }
+    else if(k === "r"){ mode === "timer" ? timerReset() : swReset(); }
+    else if(k === "l" && mode === "watch"){ swAddLap(); }
+  });
+
+  // старт
+  setAccent("timer");
+  paintWatch(0);
+})();
+</script>
+</body>
+</html>
