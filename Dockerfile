@@ -2,11 +2,13 @@
 # поэтому рантайм = scratch (только статический бинарь).
 FROM golang:1.25-alpine AS build
 WORKDIR /src
+ARG VERSION=dev
 # go.sum нет — только stdlib
 COPY go.mod ./
-# COPY . . забирает index.html до go build (нужен для go:embed)
+# COPY . . забирает index.html (go:embed) и metrics.go до go build
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags "-s -w" -o /out/chrono .
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
+    -ldflags "-s -w -X main.version=${VERSION}" -o /out/chrono .
 
 FROM scratch
 COPY --from=build /out/chrono /chrono

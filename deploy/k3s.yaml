@@ -1,8 +1,12 @@
 # chrono — веб-таймер/секундомер. Namespace chrono, LB-порт 8083.
 # Порты 8080/8081/8082 заняты video-extractor/ytb-loader/sub-formatter,
 # 3000 — Grafana; klipper вешает LB на IP всех нод -> берём свободный 8083.
-# Отличие от соседей: НЕТ PVC (сервис без состояния, вся работа в браузере) ->
-# можно RollingUpdate без даунтайма; readOnlyRootFilesystem без emptyDir /tmp.
+# Без PVC (сервис без состояния) -> RollingUpdate без даунтайма, RO-rootfs без /tmp.
+#
+# ServiceMonitor лежит в ЭТОМ ЖЕ файле -> apply требует CRD monitoring.coreos.com.
+# Стек kube-prometheus-stack уже стоит (см. monitoring.md) -> apply проходит.
+# Если стека нет — «no matches for kind ServiceMonitor»: ставить после стека
+# либо временно убрать блок ServiceMonitor.
 ---
 apiVersion: v1
 kind: Namespace
@@ -56,6 +60,12 @@ spec:
           env:
             - name: PORT
               value: "8080"
+            - name: VERSION            # для метрики chrono_build_info; в CI бинарь уже несёт sha
+              value: "latest"
+            - name: LOG_FORMAT         # json (Loki/ELK) | text (logfmt для kubectl logs)
+              value: "json"
+            - name: LOG_LEVEL          # debug | info | warn | error
+              value: "info"
           resources:
             requests:
               cpu: 10m
@@ -84,6 +94,7 @@ metadata:
   namespace: chrono
   labels:
     app.kubernetes.io/name: chrono
+    app.kubernetes.io/instance: chrono
 spec:
   type: LoadBalancer
   selector:
@@ -92,3 +103,25 @@ spec:
     - name: http
       port: 8083
       targetPort: http
+---
+# Сбор метрик в kube-prometheus-stack. selector.matchLabels ДОЛЖЕН совпадать
+# с метками Service (app.kubernetes.io/name+instance) — иначе таргет не появится
+# (грабля video-extractor #2). Метка release: kps — по конвенции стека.
+# Prometheus подхватывает без label-фильтра (serviceMonitorSelectorNilUsesHelmValues: false).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: chrono
+  namespace: chrono
+  labels:
+    app.kubernetes.io/name: chrono
+    release: kps
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: chrono
+      app.kubernetes.io/instance: chrono
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s

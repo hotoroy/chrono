@@ -21,10 +21,46 @@
 
     GET /          браузерный UI
     GET /healthz   проба -> ok
+    GET /metrics   метрики Prometheus (stdlib, text exposition 0.0.4)
 
 ## Конфигурация
 
-    PORT   8080   порт HTTP внутри контейнера (снаружи LB :8083)
+    PORT         8080   порт HTTP внутри контейнера (снаружи LB :8083)
+    VERSION      dev    версия в метрике chrono_build_info (в CI = github.sha)
+    LOG_FORMAT   json   формат логов: json (Loki/ELK) | text (logfmt для kubectl logs)
+    LOG_LEVEL    info   debug | info | warn | error
+
+## Наблюдаемость
+
+Метрики на чистом stdlib (без `client_golang` — сохраняем инвариант «только stdlib,
+без go.sum»). Префикс `chrono_`. Сервис без задач, поэтому метрики — только HTTP + runtime:
+
+    chrono_http_requests_total{method,route,status}      counter
+    chrono_http_request_duration_seconds{method,route}   histogram
+    chrono_http_response_bytes_total{method,route}        counter
+    chrono_http_requests_in_flight                        gauge
+    chrono_build_info{version}                            gauge=1
+    chrono_uptime_seconds                                 gauge
+    go_goroutines / go_memstats_alloc_bytes /
+    go_memstats_sys_bytes / go_gc_cycles_total            runtime
+
+`route` нормализован (`/` либо `other`) — низкая кардинальность. `/metrics` и `/healthz`
+не попадают ни в `http_requests_total`, ни в access-лог (поллятся, шумят). Формат
+провалидирован `prometheus_client`-парсером.
+
+Логи — структурный `slog` в stdout (json по умолчанию, `LOG_FORMAT=text` -> logfmt).
+Смотреть: `kubectl -n chrono logs -f deploy/chrono`.
+
+Сбор в кластер — `ServiceMonitor` (в `deploy/k3s.yaml`, ns chrono, порт `http` -> `/metrics`,
+30s). Prometheus из `monitoring` подхватывает без label-фильтра
+(`serviceMonitorSelectorNilUsesHelmValues: false`). Селектор SM совпадает с метками
+Service (`app.kubernetes.io/name`+`instance`), метка релиза `release: kps`.
+
+Полезные PromQL:
+
+    histogram_quantile(0.95, sum(rate(chrono_http_request_duration_seconds_bucket[5m])) by (le))
+    sum(rate(chrono_http_requests_total{status=~"5.."}[5m]))
+    chrono_uptime_seconds
 
 ## Локально
 
@@ -49,6 +85,12 @@ CI (`.github/workflows/build.yml`): push в `main` -> сборка и пуш в 
 
 Приватный образ GHCR тянется через уже существующий
 `/etc/rancher/k3s/registries.yaml` на обеих нодах (тот же реестр, что у соседей).
+
+`ServiceMonitor` лежит в том же файле -> apply требует CRD `monitoring.coreos.com`.
+Стек kube-prometheus-stack уже стоит (см. `monitoring.md`), поэтому apply проходит.
+Если стека нет — «no matches for kind ServiceMonitor»: ставить после стека либо временно
+убрать блок SM. После деплоя стоит обновить `monitoring.md` (chrono теперь инструментирован)
+и проверить, что таргет в Prometheus в состоянии `up`.
 
 ## Обновление
 
