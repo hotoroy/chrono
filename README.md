@@ -98,3 +98,13 @@ CI (`.github/workflows/build.yml`): push в `main` -> сборка и пуш в 
     kubectl -n chrono rollout restart deploy/chrono
 
 Без PVC деплой можно катить `RollingUpdate` без даунтайма (в манифесте `maxUnavailable: 0`).
+
+## Версии
+
+Версия сервиса — файл [`VERSION`](VERSION) (semver, например `1.4.2`). CI берёт её как есть,
+без даты и номера коммита, и публикует образы `ghcr.io/hotoroy/chrono:1.4.2`, `:latest`
+и `:sha-<sha7>`; та же строка уходит в `-ldflags`/`/version`.
+
+Меняешь код — поднимай `VERSION` тем же коммитом. Если версия не изменилась, тег
+перезапишется, а кластер останется на прежнем образе: CI напишет `::warning::`.
+Flux (ImagePolicy) ставит в манифест только чистый номер версии.
