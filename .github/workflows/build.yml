@@ -33,8 +33,8 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}   # -> ghcr.io/hotoroy/chrono (нижний регистр сам)
           tags: |
-          tags: |
-            type=raw,value=${{ steps.ver.outputs.version }}   # сортируемая версия для Flux ImagePolicy
+            # сортируемая версия для Flux ImagePolicy
+            type=raw,value=${{ steps.ver.outputs.version }}
             type=sha
             type=raw,value=latest,enable={{is_default_branch}}
       - uses: docker/build-push-action@v7
