@@ -22,11 +22,21 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: ver
-        name: Определить версию
+        name: Версия из VERSION
         run: |
-          V="0.0.0-$(date -u +%Y%m%d).$(git rev-list --count HEAD).$(git rev-parse --short=7 HEAD)"
-          echo "version=$V" >> "$GITHUB_OUTPUT"
+          V="$(tr -d ' 	
+' < VERSION)"
+          echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::VERSION должен быть semver, например 1.4.2 (получено: '$V')"; exit 1; }
+          echo "version=$V"                              >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse --short=7 HEAD)"   >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"      >> "$GITHUB_OUTPUT"
           echo "Версия сборки: $V"
+
+      - name: Проверка повторной версии
+        run: |
+          if docker buildx imagetools inspect "ghcr.io/${{ github.repository }}:${{ steps.ver.outputs.version }}" >/dev/null 2>&1; then
+            echo "::warning::тег ${{ steps.ver.outputs.version }} уже существует. Если код изменился — поднимите VERSION, иначе в кластере останется прежний образ."
+          fi
 
       - id: meta
         uses: docker/metadata-action@v5
