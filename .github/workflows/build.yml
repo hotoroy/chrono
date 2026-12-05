@@ -24,8 +24,7 @@ jobs:
       - id: ver
         name: Версия из VERSION
         run: |
-          V="$(tr -d ' 	
-' < VERSION)"
+          V="$(tr -d ' \t\r\n' < VERSION)"
           echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::VERSION должен быть semver, например 1.4.2 (получено: '$V')"; exit 1; }
           echo "version=$V"                              >> "$GITHUB_OUTPUT"
           echo "commit=$(git rev-parse --short=7 HEAD)"   >> "$GITHUB_OUTPUT"
